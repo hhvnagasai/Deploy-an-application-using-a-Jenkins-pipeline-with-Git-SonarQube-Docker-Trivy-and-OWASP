@@ -1,0 +1,320 @@
+
+🛠️ Tools & Services Used:
+GitHub 
+Jenkins 
+SonarQube 
+OWASP 
+Trivy 
+Docker & DockerHub 
+Trivy
+Trivy is an open-source security scanner used to detect vulnerabilities, misconfigurations, and secrets in containers and other cloud-native components. 
+It scans Docker images, file systems and Git repository
+OWASP
+OWASP scans web application vulnerabilities such as injection attacks, broken authentication, insecure design, and security misconfigurations. 
+By following OWASP standards, organizations can identify weaknesses early, prevent cyberattacks, and ensure their applications follow strong security practices.
+SonarQube
+SonarQube is an automatic code quality and security analysis platform.It scans your source code and checks for bugs, vunabulities , code smell , duplicate code.
+
+
+
+Step1: Create installation.sh
+      Navigate to VM(centos9) terminal(bash) 
+Create script file
+vi install.sh
+# UPDATE SYSTEM
+sudo dnf update -y
+# install git
+yum install git -y
+# -------------------------------
+# INSTALL JAVA 17 (OpenJDK)
+# -------------------------------
+sudo dnf install -y java-17-openjdk java-17-openjdk-devel
+java -version
+# -------------------------------
+# INSTALL JENKINS
+# -------------------------------
+sudo dnf install -y curl
+sudo curl -fsSL https://pkg.jenkins.io/redhat-stable/jenkins.io-2023.key \
+    | sudo tee /etc/pki/rpm-gpg/RPM-GPG-KEY-jenkins > /dev/null
+sudo curl -o /etc/yum.repos.d/jenkins.repo \
+    https://pkg.jenkins.io/redhat-stable/jenkins.repo
+sudo dnf upgrade -y
+sudo dnf install -y jenkins fontconfig
+sudo systemctl enable jenkins
+sudo systemctl start jenkins
+# -------------------------------
+# INSTALL DOCKER CE
+# -------------------------------
+sudo dnf install -y yum-utils device-mapper-persistent-data lvm2
+sudo yum-config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+sudo dnf install -y docker-ce docker-ce-cli containerd.io --allowerasing
+sudo systemctl enable --now docker
+sudo usermod -aG docker $USER
+sudo chmod 666 /var/run/docker.sock
+# -------------------------------
+# RUN SONARQUBE CONTAINER
+# -------------------------------
+docker run -d --name sonarqube -p 9000:9000 sonarqube:lts-community
+# -------------------------------
+# INSTALL TRIVY
+# -------------------------------
+sudo rpm --import https://aquasecurity.github.io/trivy-repo/rpm/public.key
+sudo tee /etc/yum.repos.d/trivy.repo <<EOF
+[trivy]
+name=Trivy Repository
+baseurl=https://aquasecurity.github.io/trivy-repo/rpm/releases/x86_64/
+gpgcheck=1
+enabled=1
+gpgkey=https://aquasecurity.github.io/trivy-repo/rpm/public.key
+EOF
+
+
+sudo dnf --refresh install -y trivy
+
+
+❖ Provide execute permission:
+  	● chmod +x install.sh
+❖ Execute the script:
+● ./install.sh
+❖ Verify Installed Services
+● sudo usermod -aG docker jenkins (giving permission to jenkins access docker)
+● systemctl status jenkins
+● systemctl status docker
+● trivy –version
+❖ Login to jenkins webpage
+	● <ip address>:8080
+● For Retrieve Jenkins initial password:
+● In terminal , cat /var/lib/jenkins/secrets/initialAdminPasswor
+	● Login with initial password , configure the initial things
+Note :- This script installs all required tools automatically so we don’t need to install each one Manually.
+
+
+Step 2: Start sonar and connect to it
+❖ docker run sonar
+❖ Open browser → http://<PublicIP>:9000
+❖ Login → Username: admin | Password: admin
+❖ It will ask for a new password → update it
+❖ SonarQube Dashboard will appear
+Note :- We log in and set up SonarQube so Jenkins can use it for code scanning.
+Step-3:- - Install Required Plugins in Jenkins
+
+❖ Jenkins → Manage Jenkins → Plugins
+❖ Go to Available Plugins
+❖ Search and select the following:
+● Eclipse Temurin Installer
+● SonarQube Scanner
+● NodeJS
+● OWASP Dependency-Check
+● Docker
+● Docker Commons
+● Docker Pipeline
+● Docker API
+● docker-build-step
+● Pipeline: Stage View
+❖ Click Install
+
+Step-4:- Configure Tools in Jenkins
+
+❖ Jenkins → Manage Jenkins → Tools
+❖ JDK Installation
+● Add JDK → Name: jdk17
+● Select Install automatically
+● Installer → Install from Adoptium.net
+● Version → jdk-17.0.8.1+1
+❖ SonarQube Scanner
+● Add SonarQube Scanner → Name: sonar-scanner
+● Version → latest (6.2.0.4584)
+❖ NodeJS
+● Add NodeJS → Name: node23
+● Version → any version starts with 23
+❖ OWASP Dependency-Check
+● Add Dependency-Check → Name: DP-Check
+● Install automatically
+● Installer → Install from GitHub.com
+● Version → latest (10.0.4)
+❖ Docker
+● Add Docker → Name: docker-system
+● installation root : /usr
+❖ Click Apply → Save
+Note :- We configure all tools (JDK, Node, Scanner, Docker, OWASP) so the pipeline can use them.
+
+Step-5:- Generate SonarQube Token
+
+❖ SonarQube → Administration
+❖ Security → Users
+❖ Select your user → Tokens (3 bars icon)
+❖ Generate token:
+● Name: jenkins
+● Expires in: 30 days
+● Click Generate
+● Copy the token and save it
+
+Note :- The token allows Jenkins to communicate with SonarQube securely.
+
+Step-6:- Add Sonar Token in Jenkins Credentials
+
+❖ Jenkins → Manage Jenkins → Credentials
+❖ System → Global credentials
+❖ Click Add Credentials
+● Kind: Secret text
+● Secret: paste SonarQube token
+● ID: sonar-token
+● Description: SonarQube token
+❖ Save
+Note :- Jenkins uses this token inside the pipeline while running the Sonar scan.
+
+Step-7:- Add Docker Credentials in Jenkins
+
+❖ Go to Jenkins → Manage Jenkins → Credentials
+❖ Click System → Global credentials (unrestricted)
+❖ Click Add Credentials
+● Kind: Username with password
+● Username: (your Docker Hub username)
+● Password: (your Docker Hub password)
+● ID: docker
+● Description: Docker Hub Credentials
+❖ Click Create
+Note :- Required for pushing Docker images to your DockerHub account.
+
+
+Step-8: Add sonarqube path in jenkins
+
+Go to jenkins -> Manage Jenkins ->System
+Navigate to sonarQube installations
+Click on Addsonarqube
+Name: sonar-server
+Server url : <sonarqube ip with port> (ex:http://192.168.1.66:9000)
+Server authentication token : select sonar-token
+Click on apply save
+
+
+Step-9:- Create Jenkins Pipeline
+
+    ❖ Go to Jenkins Dashboard
+    ❖ Click New Item
+    ❖ Enter a name for your job (example: task -5)
+    ❖ Select Pipeline
+    ❖ Click OK
+    ❖ Scroll to Pipeline Script
+    ❖ Paste your pipeline code
+
+pipeline {
+    agent any
+
+    tools {
+        jdk 'jdk17'
+        nodejs 'nodejs'
+        dockerTool 'docker-system'
+    }
+
+    environment {
+        SCANNER_HOME = tool 'sonar-scanner'
+    }
+
+    stages {
+
+        stage('Clean Workspace') {
+            steps {
+                cleanWs()
+            }
+        }
+
+        stage('Checkout from Git') {
+            steps {
+                git url: 'https://github.com/hhvnagsai/swiggy.git', branch: 'main'
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv('sonar-server') {
+                    sh '''
+                        $SCANNER_HOME/bin/sonar-scanner \
+                        -Dsonar.projectName=swiggy \
+                        -Dsonar.projectKey=swiggy
+                    '''
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                script {
+                    waitForQualityGate abortPipeline: false, credentialsId: 'sonar-token'
+                }
+            }
+        }
+
+        stage('Install Dependencies') {
+            steps {
+                sh "npm install"
+            }
+        }
+
+        stage('OWASP FS Scan') {
+            steps {
+                dependencyCheck additionalArguments: '--scan ./ --disableYarnAudit --disableNodeAudit',
+                                 odcInstallation: 'DP-Check'
+                dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
+            }
+        }
+
+        stage('Trivy FS Scan') {
+            steps {
+                sh "trivy fs . > trivyfs.txt"
+            }
+        }
+
+        stage('Docker Build & Push') {
+            steps {
+                script {
+                    withDockerRegistry(credentialsId: 'docker-cred', toolName: 'docker') {
+                        sh """
+                            docker build -t swiggy .
+                            docker tag starbugshhvnagasai/swiggy:latest 
+                            docker push hhvnagasai/swiggy:latest 
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Trivy Image Scan') {
+            steps {
+                sh "trivy image hhvnagasai/swiggy:latest > trivy.txt"
+            }
+        }
+
+        stage('Deploy to Container') {
+            steps {
+                sh "docker run -d --name swiggy -p 3000:3000 hhvnagasai/swiggy:latest "
+            }
+        }
+    }
+}
+
+
+
+Click on apply and save 
+Click on build , wait until build is complete
+To access application , <ip address>:3000 (docker container is running on port 3000)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
